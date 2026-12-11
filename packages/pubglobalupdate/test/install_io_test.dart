@@ -98,6 +98,16 @@ void main() {
       expect(lines.first, 'updating: tkhello (install)');
       expect(lines.last, startsWith('updated: tkhello '));
 
+      // A config naming no source (the tool only) keeps the installed source
+      // (it used to update from pub.dev).
+      await shell.run(
+        'dart run $script --config-package tkhello --tool install',
+      );
+      lines = (await shell.run('dart run $script --dry-run tkhello')).outLines;
+      expect(lines, [
+        'dart install "tkhello@{path: $tkhelloPath}" --overwrite',
+      ]);
+
       // Migrate to pub global activate (real pub cache), config updated.
       lines = (await shell.run(
         'dart run $script --migrate --tool activate tkhello',

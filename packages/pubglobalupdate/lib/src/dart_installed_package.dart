@@ -125,8 +125,9 @@ class DartInstalledPackage {
     return null;
   }
 
-  /// `dart install` arguments that re-install the same source (the git ref
-  /// is not pinned, so an update takes the branch head).
+  /// `dart install` arguments that re-install the same source, without the
+  /// git path and ref (only used by tests: an update goes through
+  /// `GlobalToolPackage.argsFor`, which takes them from the lock file).
   List<String> get installArgs => [
     dartInstallDescriptor(name, source: source, gitUrl: gitUrl, path: path),
   ];

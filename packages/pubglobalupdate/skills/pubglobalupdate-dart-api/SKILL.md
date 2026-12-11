@@ -35,7 +35,8 @@ VM only (`dart:io`).
   `lib/src/` is private API and may change without a major version bump.
 - `Future<void> main(List<String> arguments)` runs the full command line
   behaviour. Pass the same arguments you would pass on the shell. It writes to
-  `stdout`/`stderr` and may call `exit(1)` on invalid `--config-*` usage, so do
+  `stdout`/`stderr` and may call `exit(1)` on invalid `--config-*` usage (and
+  `--migrate` without a package name), so do
   not call it from code that must keep running after an error. A package
   whose command fails is reported on stderr, the others are still handled,
   and `exitCode` is then set to 1 (nothing is thrown).

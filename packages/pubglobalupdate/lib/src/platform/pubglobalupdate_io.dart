@@ -121,7 +121,8 @@ Future<void> main(List<String> arguments) async {
   parser.addFlag(
     'dry-run',
     abbr: 'd',
-    help: 'Do not run test, simple show the command executed',
+    help:
+        'Print the commands, run nothing (--config-* and --default-tool still save)',
     negatable: false,
   );
   final argResults = parser.parse(arguments);
@@ -371,6 +372,22 @@ String _toolCommand(
     ? _activateCommand(config?.activateArgs ?? fallbackArgs)
     : _installCommand(config?.installArgs ?? fallbackArgs);
 
+/// The [config] to use to reinstall a package installed from
+/// [installedSource] (`hosted`, `git`, `path`).
+///
+/// A config naming no source (only a tool, for example) would mean hosted:
+/// it is ignored for a package installed from git or a path, so its source
+/// is kept instead of switching to pub.dev.
+PubGlobalPackageConfig? _configKeepingSource(
+  PubGlobalPackageConfig? config,
+  String installedSource,
+) {
+  if (config != null && config.source == null && installedSource != 'hosted') {
+    return null;
+  }
+  return config;
+}
+
 /// Runs [cmd], prints `installed:`/`updated:` lines.
 Future<void> _runToolCommand(
   String cmd, {
@@ -510,7 +527,11 @@ Future<void> updatePackage(
       'pubglobalupdate --migrate ${package.name}',
     );
   }
-  final cmd = _toolCommand(package.tool, config, package.updateArgs);
+  final cmd = _toolCommand(
+    package.tool,
+    _configKeepingSource(config, package.source),
+    package.updateArgs,
+  );
   await _runToolCommand(
     cmd,
     packageName: package.name,
@@ -579,7 +600,11 @@ Future<void> migratePackage(
       await run(cmd, verbose: verbose);
     }
   }
-  final cmd = _toolCommand(target, config, from.otherToolArgs);
+  final cmd = _toolCommand(
+    target,
+    _configKeepingSource(config, from.source),
+    from.otherToolArgs,
+  );
   await _runToolCommand(
     cmd,
     packageName: packageName,
@@ -682,7 +707,7 @@ Future<void> doctor({bool verbose = false}) async {
       if (package.source == 'git') {
         stdout.writeln(
           'package $name installed from git without a config: an update '
-          'takes the default branch at the repository root',
+          'takes the git path and ref of its pub global lock file',
         );
       }
     }

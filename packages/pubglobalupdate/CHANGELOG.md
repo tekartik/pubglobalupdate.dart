@@ -1,3 +1,9 @@
+## 1.1.3+1
+
+* A saved config without a source no longer switches a package installed from git or a path to pub.dev
+  on update or migrate
+* `--dry-run` help fixed (`--config-*` and `--default-tool` still save); documentation and skills fixes
+
 ## 1.1.3
 
 * A package that fails to update, install or migrate is reported on stderr and the other packages are still

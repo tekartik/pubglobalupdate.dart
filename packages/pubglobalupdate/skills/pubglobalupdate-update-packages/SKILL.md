@@ -98,7 +98,7 @@ Global options:
     --all                   With --list: include inactive dart install bundles
     --migrate               Move package(s) to the other tool (or the one given by --tool or the config), keeping the config
     --doctor                Check the bin directories, PATH, duplicates and configs
--d, --dry-run               Do not run test, simple show the command executed
+-d, --dry-run               Print the commands, run nothing (--config-* and --default-tool still save)
 ```
 
 ## Examples
@@ -153,7 +153,7 @@ dart run bin/pubglobalupdate.dart --dry-run
 updating: dhttpd (activate)
 updated: dhttpd 4.3.0
 updating: my_tool (install)
-updated: my_tool /home/me/.local/share/dart/install/bin/my_tool
+updated: my_tool /home/me/.local/state/Dart/install/bin/my_tool
 updating: gone_tool (activate)
 error: gone_tool: dart pub global activate --source path /home/me/old/gone_tool, exitCode 1, workingDirectory: .
 The directory `/home/me/old/gone_tool` does not exist.
