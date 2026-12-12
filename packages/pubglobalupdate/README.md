@@ -127,6 +127,10 @@ package).
   `--install`. Unknown names are ignored silently.
 * Expecting an update to move a package from `dart pub global activate` to
   `dart install` (or back): use `--migrate`.
+* After a `--migrate` (or a removal), a command of the package fails with
+  "No such file or directory" in a shell opened before: bash and zsh
+  remember where they last found a command. Run `hash -r` in that shell, or
+  open a new one; pubglobalupdate prints this hint.
 * A package activated from a path holding a space (`dart pub global
   activate --source path "/my dir/tool"`) is not read back correctly from
   `dart pub global list` and its update fails: save a config for it

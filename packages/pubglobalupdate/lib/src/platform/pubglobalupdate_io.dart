@@ -621,9 +621,32 @@ Future<void> updatePackage(
 ///
 /// [shell] runs the commands (default: a shell showing them when
 /// [verbose]), [out] gets a `removing:` line per tool (a dry run: the
-/// command lines). Lets the `ShellException` of a failing command through
+/// command lines), then a hint to run `hash -r` in the shells opened before
+/// (not on Windows). Lets the `ShellException` of a failing command through
 /// (a package that is not installed with that tool).
 Future<void> uninstallPackage(
+  String packageName, {
+  PubGlobalTool? tool,
+  bool? dryRun,
+  bool? verbose,
+  Shell? shell,
+  void Function(String line)? out,
+}) async {
+  await _uninstallPackage(
+    packageName,
+    tool: tool,
+    dryRun: dryRun,
+    verbose: verbose,
+    shell: shell,
+    out: out,
+  );
+  if (dryRun != true) {
+    _shellHashHint(packageName, out ?? _stdoutLine);
+  }
+}
+
+/// [uninstallPackage] without its hint (a move prints it once done).
+Future<void> _uninstallPackage(
   String packageName, {
   PubGlobalTool? tool,
   bool? dryRun,
@@ -655,7 +678,8 @@ Future<void> uninstallPackage(
 /// tool in the config.
 ///
 /// [shell] runs the commands (default: a shell showing them when
-/// [verbose]), [out] gets the progress lines (default: stdout), [err] why
+/// [verbose]), [out] gets the progress lines (default: stdout), then a hint
+/// to run `hash -r` in the shells opened before (not on Windows), [err] why
 /// nothing was done (default: stderr).
 Future<void> migratePackage(
   String packageName, {
@@ -704,7 +728,7 @@ Future<void> migratePackage(
   );
   for (final owner in owners) {
     if (owner != target) {
-      await uninstallPackage(
+      await _uninstallPackage(
         packageName,
         tool: owner,
         dryRun: dryRun,
@@ -732,6 +756,21 @@ Future<void> migratePackage(
     config ??= from.toConfig(tool: target);
     await writeConfig(packageName, config.copyWith(tool: target.name));
     out('config: $packageName tool ${target.name}');
+    _shellHashHint(packageName, out);
+  }
+}
+
+/// After the executables of [packageName] moved or were removed: a shell
+/// opened before (bash, zsh) remembers where it last found a command and
+/// does not search the PATH again, it fails with "No such file or
+/// directory" until `hash -r`. Nothing on Windows, whose shells do not.
+void _shellHashHint(String packageName, void Function(String line) out) {
+  if (!Platform.isWindows) {
+    out(
+      'hint: a shell opened before keeps the old path of the commands of '
+      '$packageName ("No such file or directory"): run hash -r in it, or '
+      'open a new one',
+    );
   }
 }
 

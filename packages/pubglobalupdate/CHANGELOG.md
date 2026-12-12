@@ -1,5 +1,7 @@
-## 1.2.0
+## 1.2.0+1
 
+* After `--migrate` (and `uninstallPackage`), a hint to run `hash -r` in the shells opened before (bash, zsh:
+  they keep the old path of the commands, "No such file or directory"); not on Windows
 * `dart install` is the default tool: `--install` of a package without a configured tool installs it with
   `dart install` (it used `dart pub global activate`, now the legacy tool); `--default-tool activate` brings the old
   behavior back. Updates still use the tool that owns each package

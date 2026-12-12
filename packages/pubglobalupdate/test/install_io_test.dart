@@ -110,6 +110,14 @@ void main() {
       )).outLines;
       expect(lines.first, 'removing: tkhello (install)');
       expect(lines, contains('config: tkhello tool activate'));
+      // The hint for the shells opened before, once, at the end.
+      expect(
+        lines.where((line) => line.contains('hash -r')),
+        Platform.isWindows ? isEmpty : hasLength(1),
+      );
+      if (!Platform.isWindows) {
+        expect(lines.last, contains('run hash -r in it'));
+      }
       expect(
         File(join(dataHome, 'install', 'bin', 'tkhello')).existsSync(),
         isFalse,

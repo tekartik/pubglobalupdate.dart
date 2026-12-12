@@ -1,5 +1,5 @@
 name: pubglobalupdate
-version: 1.2.0
+version: 1.2.0+1
 description: Updates all your global Dart tools at once (dart install, or the legacy dart pub global activate), keeping their source (pub.dev, git with path and ref, local path), and configures them.
 homepage: https://github.com/tekartik/pubglobalupdate.dart
 
