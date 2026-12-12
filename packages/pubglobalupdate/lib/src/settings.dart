@@ -15,7 +15,8 @@ class PubGlobalSettings {
       PubGlobalSettings(defaultTool: map['default-tool'] as String?);
 
   /// The tool for packages without a `tool` in their config
-  /// (`activate` or `install`), null means `activate`.
+  /// (`activate` or `install`), null means [PubGlobalTool.defaultTool]
+  /// (`install`).
   final String? defaultTool;
 
   /// The default tool, [PubGlobalTool.defaultTool] when not set.

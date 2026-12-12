@@ -82,7 +82,7 @@ void main() {
       var package = GlobalToolPackage.fromInstalled(installed);
       expect(package.gitPath, isNull);
       expect(package.updateArgs, [
-        'my_tools@{git: {url: git@github.com:example/tools.dart.git}}',
+        "my_tools@{git: {url: 'git@github.com:example/tools.dart.git'}}",
       ]);
 
       package = GlobalToolPackage.fromInstalled(
@@ -92,9 +92,16 @@ void main() {
       expect(package.gitPath, 'packages/my_tools');
       expect(
         package.updateArgs.single,
-        'my_tools@{git: {url: git@github.com:example/tools.dart.git, '
-        'path: packages/my_tools}}',
+        "my_tools@{git: {url: 'git@github.com:example/tools.dart.git', "
+        "path: 'packages/my_tools'}}",
       );
+      expect(package.toConfig().toMap(), {
+        'package': 'my_tools',
+        'source': 'git',
+        'git-path': 'packages/my_tools',
+        'git-url': 'git@github.com:example/tools.dart.git',
+        'tool': 'install',
+      });
       expect(package.otherToolArgs, [
         '--source',
         'git',
@@ -134,8 +141,15 @@ void main() {
         'dart3a',
       ]);
       expect(package.otherToolArgs, [
-        'root_tool@{git: {url: /repo/root_tool, ref: dart3a}}',
+        "root_tool@{git: {url: '/repo/root_tool', ref: 'dart3a'}}",
       ]);
+      expect(package.toConfig(tool: PubGlobalTool.install).toMap(), {
+        'package': 'root_tool',
+        'source': 'git',
+        'git-ref': 'dart3a',
+        'git-url': '/repo/root_tool',
+        'tool': 'install',
+      });
     });
     test('hosted and path args', () {
       var hosted = GlobalToolPackage.fromInstalled(
@@ -147,7 +161,17 @@ void main() {
         PubGlobalPackage.fromListLine('tool 1.0.0 at path "/p/tool"')!,
       );
       expect(path.updateArgs, ['--source', 'path', '/p/tool']);
-      expect(path.otherToolArgs, ['tool@{path: /p/tool}']);
+      expect(path.otherToolArgs, ["tool@{path: '/p/tool'}"]);
+      expect(path.toConfig().toMap(), {
+        'package': 'tool',
+        'source': 'path',
+        'path': '/p/tool',
+        'tool': 'activate',
+      });
+      expect(hosted.toConfig().toMap(), {
+        'package': 'webdev',
+        'tool': 'install',
+      });
     });
   });
 }

@@ -1,3 +1,19 @@
+## 1.2.0
+
+* `dart install` is the default tool: `--install` of a package without a configured tool installs it with
+  `dart install` (it used `dart pub global activate`, now the legacy tool); `--default-tool activate` brings the old
+  behavior back. Updates still use the tool that owns each package
+* `dart install` descriptor values are quoted (`name@{path: '<path>'}`): a Windows path, a path with `, ` or `: `, or
+  a ref read as a number (`1.0`) is passed as given
+* `dart install` runs without `--overwrite`, which took over the executables of another package of the same name
+* An update with `dart install` prints `updated: <package> <version> (was <version>)` only when the version changed
+  (always with `-v`), as for `dart pub global activate`; it printed the bin path each time
+* `--config-package --path` saves the path absolute
+* New library `package:pubglobalupdate/pubglobalupdate_io.dart` for a tool or an app: the packages of both tools,
+  the configs and settings, `updatePackage`, `uninstallPackage`, `installCommandLine`, `updateCommandLine`,
+  `isValidPackageName`, `normalizeConfigPath`; the functions for one package take an optional process_run `Shell` and an `out` callback
+* README and skills put `dart install` first (`dart install pubglobalupdate`)
+
 ## 1.1.3+1
 
 * A saved config without a source no longer switches a package installed from git or a path to pub.dev

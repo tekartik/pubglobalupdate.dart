@@ -22,7 +22,7 @@ void main() {
       expect(package.gitUrl, 'file:///repo/x.dart');
       expect(package.gitRef, 'c2da1061');
       expect(package.installArgs, [
-        'tkhello@{git: {url: file:///repo/x.dart}}',
+        "tkhello@{git: {url: 'file:///repo/x.dart'}}",
       ]);
       expect(package.activateArgs, ['--source', 'git', 'file:///repo/x.dart']);
     });
@@ -34,7 +34,7 @@ void main() {
       expect(package.path, '/home/u/example/packages/tkhello');
       expect(package.lastModified, '2026-09-28 17:06:49.116900');
       expect(package.installArgs, [
-        'tkhello@{path: /home/u/example/packages/tkhello}',
+        "tkhello@{path: '/home/u/example/packages/tkhello'}",
       ]);
       expect(package.activateArgs, [
         '--source',

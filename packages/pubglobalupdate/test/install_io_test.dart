@@ -60,15 +60,12 @@ void main() {
       lines = (await shell.run(
         'dart run $script --install --dry-run tkhello',
       )).outLines;
-      expect(
-        lines.last,
-        'dart install "tkhello@{path: $tkhelloPath}" --overwrite',
-      );
+      expect(lines.last, 'dart install "tkhello@{path: \'$tkhelloPath\'}"');
 
       // Install for real, into the temporary DART_DATA_HOME.
       lines = (await shell.run('dart run $script --install tkhello')).outLines;
       expect(lines.first, 'installing: tkhello (install)');
-      expect(lines.last, startsWith('installed: tkhello '));
+      expect(lines.last, 'installed: tkhello 1.0.0');
       if (Platform.isWindows) {
         // Windows creates a .bat file for the binstub.
         expect(
@@ -91,12 +88,13 @@ void main() {
 
       // Update runs dart install again.
       lines = (await shell.run('dart run $script --dry-run tkhello')).outLines;
-      expect(lines, [
-        'dart install "tkhello@{path: $tkhelloPath}" --overwrite',
-      ]);
+      expect(lines, ['dart install "tkhello@{path: \'$tkhelloPath\'}"']);
+      // Same version: no updated line, unless verbose.
       lines = (await shell.run('dart run $script tkhello')).outLines;
-      expect(lines.first, 'updating: tkhello (install)');
-      expect(lines.last, startsWith('updated: tkhello '));
+      expect(lines, ['updating: tkhello (install)']);
+      lines = (await shell.run('dart run $script -v tkhello')).outLines;
+      expect(lines, contains('updating: tkhello (install)'));
+      expect(lines.last, 'updated: tkhello 1.0.0');
 
       // A config naming no source (the tool only) keeps the installed source
       // (it used to update from pub.dev).
@@ -104,9 +102,7 @@ void main() {
         'dart run $script --config-package tkhello --tool install',
       );
       lines = (await shell.run('dart run $script --dry-run tkhello')).outLines;
-      expect(lines, [
-        'dart install "tkhello@{path: $tkhelloPath}" --overwrite',
-      ]);
+      expect(lines, ['dart install "tkhello@{path: \'$tkhelloPath\'}"']);
 
       // Migrate to pub global activate (real pub cache), config updated.
       lines = (await shell.run(
@@ -143,18 +139,23 @@ void main() {
       expect(lines.join('\n'), contains('pub global bin: '));
       expect(lines.join('\n'), contains('dart install bin: $dataHome'));
 
-      // Default tool setting.
-      await shell.run('dart run $script --default-tool install');
-      lines = (await shell.run('dart run $script --config-list')).outLines;
-      expect(lines.first, startsWith('settings: '));
-      expect(lines.join('\n'), contains('"default-tool": "install"'));
+      // Default tool: install, unless the setting says activate.
       await shell.run(
         'dart run $script --config-package tkhello --config-clear',
       );
       lines = (await shell.run(
         'dart run $script --install --dry-run tkhello',
       )).outLines;
-      expect(lines.last, 'dart install tkhello --overwrite');
+      expect(lines.last, 'dart install tkhello');
+      await shell.run('dart run $script --default-tool activate');
+      lines = (await shell.run('dart run $script --config-list')).outLines;
+      expect(lines.first, startsWith('settings: '));
+      expect(lines.join('\n'), contains('"default-tool": "activate"'));
+      lines = (await shell.run(
+        'dart run $script --install --dry-run tkhello',
+      )).outLines;
+      expect(lines.last, 'dart pub global activate tkhello');
+      await shell.run('dart run $script --default-tool install');
     }, timeout: const Timeout(Duration(minutes: 5)));
   });
 }

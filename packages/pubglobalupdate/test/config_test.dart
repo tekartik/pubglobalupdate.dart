@@ -1,3 +1,5 @@
+import 'package:path/path.dart' as p;
+import 'package:process_run/shell.dart' show userHomePath;
 import 'package:pubglobalupdate/src/config.dart';
 import 'package:pubglobalupdate/src/tool.dart';
 import 'package:test/test.dart';
@@ -59,7 +61,7 @@ Future<void> main() async {
           gitRef: 'main',
           gitPath: 'packages/p',
         ).toInstallArgsString(),
-        '"p@{git: {url: http://test, ref: main, path: packages/p}}"',
+        '"p@{git: {url: \'http://test\', ref: \'main\', path: \'packages/p\'}}"',
       );
       expect(
         PubGlobalPackageConfig(
@@ -67,7 +69,41 @@ Future<void> main() async {
           source: 'path',
           path: '/my path',
         ).toInstallArgsString(),
-        '"p@{path: /my path}"',
+        '"p@{path: \'/my path\'}"',
+      );
+      // Quoted values: a Windows path, a ref read as a number, a quote.
+      expect(
+        PubGlobalPackageConfig(
+          package: 'p',
+          source: 'path',
+          path: r'C:\my, tools',
+        ).installArgs,
+        [r"p@{path: 'C:\my, tools'}"],
+      );
+      expect(
+        PubGlobalPackageConfig(
+          package: 'p',
+          source: 'git',
+          gitUrl: "/repo/it's",
+          gitRef: '1.0',
+        ).installArgs,
+        ["p@{git: {url: '/repo/it''s', ref: '1.0'}}"],
+      );
+      expect(
+        PubGlobalPackageConfig(
+          package: 'p',
+          source: 'path',
+          path: '/p',
+        ).commandLineFor(PubGlobalTool.install),
+        'dart install "p@{path: \'/p\'}"',
+      );
+      expect(
+        PubGlobalPackageConfig(
+          package: 'p',
+          source: 'path',
+          path: '/p',
+        ).commandLineFor(PubGlobalTool.activate),
+        'dart pub global activate --source path /p',
       );
       expect(PubGlobalPackageConfig(package: 'p').toInstallArgsString(), 'p');
       expect(
@@ -115,5 +151,20 @@ Future<void> main() async {
       expect(PubGlobalTool.activate.other, PubGlobalTool.install);
       expect(PubGlobalTool.names, ['activate', 'install']);
     });
+    test('package name', () {
+      expect(isValidPackageName('my_tool2'), isTrue);
+      expect(isValidPackageName('_tool'), isTrue);
+      for (final name in ['', '2tool', 'my-tool', 'my tool', 'a.b']) {
+        expect(isValidPackageName(name), isFalse, reason: name);
+      }
+    });
+    test('config path', () {
+      expect(normalizeConfigPath('~'), p.normalize(userHomePath));
+      expect(
+        normalizeConfigPath('~/dev/../tool'),
+        p.join(p.normalize(userHomePath), 'tool'),
+      );
+      expect(normalizeConfigPath('tool'), p.join(p.current, 'tool'));
+    }, testOn: 'vm');
   });
 }

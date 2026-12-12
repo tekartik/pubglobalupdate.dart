@@ -78,7 +78,8 @@ void main() {
       );
       expect(result.outLines, contains('updating: $gone (install)'));
       expect(result.outLines, contains('updating: $ok (install)'));
-      expect(result.outLines, contains(startsWith('updated: $ok ')));
+      // Updated to the same version: no updated line.
+      expect(result.outLines, isNot(contains(startsWith('updated: $ok '))));
       expect(result.errText, contains('error: $gone: '));
       expect(result.errLines.last, 'failed: $gone');
 

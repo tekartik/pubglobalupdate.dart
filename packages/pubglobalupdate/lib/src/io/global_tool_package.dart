@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:dev_build/package.dart';
 import 'package:process_run/shell.dart';
+import 'package:pubglobalupdate/src/config.dart';
 import 'package:pubglobalupdate/src/dart_installed_package.dart';
 import 'package:pubglobalupdate/src/install_descriptor.dart';
 import 'package:pubglobalupdate/src/io/git_lock_source.dart';
@@ -127,6 +128,22 @@ class GlobalToolPackage {
     ];
   }
 
+  /// The config installing the same source (hosted: no source; git: its url,
+  /// path in the repository and ref; path: its folder) with [tool] (the
+  /// owning tool when null).
+  PubGlobalPackageConfig toConfig({PubGlobalTool? tool}) {
+    final source = this.source;
+    return PubGlobalPackageConfig(
+      package: name,
+      source: source == 'git' || source == 'path' ? source : null,
+      gitUrl: source == 'git' ? sourceValue : null,
+      gitPath: source == 'git' ? gitPath : null,
+      gitRef: source == 'git' ? gitRef : null,
+      path: source == 'path' ? sourceValue : null,
+      tool: (tool ?? this.tool).name,
+    );
+  }
+
   @override
   String toString() =>
       '$name $version ($tool'
@@ -139,18 +156,28 @@ class GlobalToolPackage {
 /// Lists the packages of both tools (`dart pub global list`, then
 /// `dart installed`, with `--all` when [includeInactive]).
 ///
-/// Unparsable lines go to stderr. A dart without `dart installed` (before
-/// 3.10) only yields the pub global packages.
+/// [shell] runs the two commands (default: a shell showing them when
+/// [verbose]). Unparsable lines go to [err] (default: stderr). A dart
+/// without `dart installed` (before 3.10) only yields the pub global
+/// packages.
 Future<List<GlobalToolPackage>> listGlobalToolPackages({
   bool includeInactive = false,
   bool verbose = false,
+  Shell? shell,
+  void Function(String line)? err,
 }) async {
+  shell ??= Shell(verbose: verbose);
+  err ??= _stderrLine;
   final packages = <GlobalToolPackage>[];
-  final list = await run('dart pub global list', verbose: verbose);
+  final list = await shell.runExecutableArguments('dart', [
+    'pub',
+    'global',
+    'list',
+  ]);
   for (final line in list.outLines) {
     final package = PubGlobalPackage.fromListLine(line);
     if (package == null) {
-      stderr.writeln("Cannot parse package information '$line'");
+      err("Cannot parse package information '$line'");
     } else {
       packages.add(
         GlobalToolPackage.fromPubGlobal(
@@ -163,10 +190,10 @@ Future<List<GlobalToolPackage>> listGlobalToolPackages({
     }
   }
   try {
-    final installed = await run(
-      'dart installed${includeInactive ? ' --all' : ''}',
-      verbose: verbose,
-    );
+    final installed = await shell.runExecutableArguments('dart', [
+      'installed',
+      if (includeInactive) '--all',
+    ]);
     for (final line in installed.outLines) {
       if (line.startsWith('No ') || line.trim().isEmpty) {
         // 'No Dart CLI tools installed.' and the --all hint
@@ -174,7 +201,7 @@ Future<List<GlobalToolPackage>> listGlobalToolPackages({
       }
       final package = DartInstalledPackage.fromListLine(line);
       if (package == null) {
-        stderr.writeln("Cannot parse installed package information '$line'");
+        err("Cannot parse installed package information '$line'");
       } else {
         final gitRef = package.gitRef;
         packages.add(
@@ -191,9 +218,10 @@ Future<List<GlobalToolPackage>> listGlobalToolPackages({
       }
     }
   } on ShellException catch (e) {
-    stderr.writeln(
-      'dart installed failed (needs Dart 3.10 or later): ${e.message}',
-    );
+    err('dart installed failed (needs Dart 3.10 or later): ${e.message}');
   }
   return packages;
 }
+
+/// A line on stderr, the default error output.
+void _stderrLine(String line) => stderr.writeln(line);

@@ -157,7 +157,26 @@ class PubGlobalPackageConfig {
 
   /// `dart install` arguments as a command line string.
   String toInstallArgsString() => shellArguments(installArgs);
+
+  /// The package arguments of [tool]: [activateArgs] or [installArgs].
+  List<String> argsFor(PubGlobalTool tool) =>
+      tool == PubGlobalTool.activate ? activateArgs : installArgs;
+
+  /// The command line installing this config with [tool], for display
+  /// (`dart install 'p@{path: ...}'`).
+  String commandLineFor(PubGlobalTool tool) =>
+      toolCommandLine(tool, argsFor(tool));
 }
+
+/// The command line running [tool] on the package arguments [args], for
+/// display: `dart pub global activate <args>` or `dart install <args>`, each
+/// argument quoted for a shell when needed.
+String toolCommandLine(PubGlobalTool tool, List<String> args) =>
+    'dart ${shellArguments(tool.dartArguments(args))}';
+
+/// The folder of the package configs (`<package>.yaml`), next to the
+/// settings file.
+String get packagesConfigDirPath => packagesConfigDir.path;
 
 @internal
 /// Package config directory
@@ -231,4 +250,19 @@ Future<PubGlobalPackageConfig?> readConfig(String package) async {
     );
     return null;
   }
+}
+
+final _packageNameRegExp = RegExp(r'^[a-zA-Z_][a-zA-Z0-9_]*$');
+
+/// True if [name] can be a Dart package name (letters, digits and `_`, not
+/// starting with a digit).
+bool isValidPackageName(String name) => _packageNameRegExp.hasMatch(name);
+
+/// [path] as stored in a config: a leading `~` expanded to the home folder,
+/// absolute (from the current folder) and normalized.
+String normalizeConfigPath(String path) {
+  if (path == '~' || path.startsWith('~/') || path.startsWith(r'~\')) {
+    path = join(userHomePath, path.length > 2 ? path.substring(2) : '');
+  }
+  return normalize(absolute(path));
 }

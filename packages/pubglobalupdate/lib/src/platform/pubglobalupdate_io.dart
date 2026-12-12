@@ -10,6 +10,7 @@ import 'package:path/path.dart' as p;
 import 'package:process_run/shell.dart';
 import 'package:process_run/shell_run.dart';
 import 'package:pubglobalupdate/src/config.dart';
+import 'package:pubglobalupdate/src/dart_installed_package.dart';
 import 'package:pubglobalupdate/src/io/global_tool_package.dart';
 import 'package:pubglobalupdate/src/settings.dart';
 import 'package:pubglobalupdate/src/tool.dart';
@@ -58,7 +59,7 @@ Future<void> main(List<String> arguments) async {
   );
   parser.addFlag(
     'install',
-    help: 'Install package if not already activated/installed',
+    help: 'Install package(s) not installed yet (saved config, else hosted)',
     negatable: false,
   );
   parser.addOption(
@@ -87,13 +88,14 @@ Future<void> main(List<String> arguments) async {
   parser.addOption(
     'tool',
     help:
-        'The tool: activate (dart pub global activate) or install '
-        '(dart install). Saved with --config-package, one-off otherwise',
+        'The tool: install (dart install, the default) or activate (the legacy '
+        'dart pub global activate). Saved with --config-package, one-off otherwise',
     allowed: PubGlobalTool.names,
   );
   parser.addOption(
     'default-tool',
-    help: 'Save the tool used for packages without a configured tool',
+    help:
+        'Save the tool used for packages without a configured tool (install when not set)',
     allowed: PubGlobalTool.names,
   );
   parser.addFlag(
@@ -129,7 +131,9 @@ Future<void> main(List<String> arguments) async {
 
   final help = argResults['help'] as bool;
   if (help) {
-    stdout.writeln('Update pub global activated and dart installed package(s)');
+    stdout.writeln(
+      'Update the global Dart tools (dart install and dart pub global activate)',
+    );
     stdout.writeln();
     stdout.writeln('Usage: pubglobalupdate [<pkg1> <pkg2>...]');
     stdout.writeln();
@@ -225,7 +229,8 @@ Future<void> main(List<String> arguments) async {
     var executables = argResults.multiOption('executable');
     var config = PubGlobalPackageConfig(
       package: configPackage,
-      path: path,
+      // Read from any folder later.
+      path: path == null ? null : normalizeConfigPath(path),
       source: source,
       gitUrl: gitUrl,
       gitPath: gitPath,
@@ -356,21 +361,13 @@ void _reportFailed(List<String> failed) {
   }
 }
 
-String _activateCommand(List<String> args) =>
-    'dart pub global activate ${shellArguments(args)}';
-
-String _installCommand(List<String> args) =>
-    'dart install ${shellArguments(args)} --overwrite';
-
-/// The [tool] command, from the [config] arguments if any, else
+/// The package arguments of [tool], from the [config] if any, else
 /// [fallbackArgs].
-String _toolCommand(
+List<String> _toolArgs(
   PubGlobalTool tool,
   PubGlobalPackageConfig? config,
   List<String> fallbackArgs,
-) => tool == PubGlobalTool.activate
-    ? _activateCommand(config?.activateArgs ?? fallbackArgs)
-    : _installCommand(config?.installArgs ?? fallbackArgs);
+) => config?.argsFor(tool) ?? fallbackArgs;
 
 /// The [config] to use to reinstall a package installed from
 /// [installedSource] (`hosted`, `git`, `path`).
@@ -388,55 +385,88 @@ PubGlobalPackageConfig? _configKeepingSource(
   return config;
 }
 
-/// Runs [cmd], prints `installed:`/`updated:` lines.
+/// The version of [packageName] installed and active with `dart install`
+/// (`dart installed`, run quietly in the environment of [shell]), null when
+/// not found.
+Future<Version?> _dartInstalledVersion(Shell shell, String packageName) async {
+  try {
+    final result = await Shell(
+      environment: shell.options.environment,
+      verbose: false,
+    ).runExecutableArguments('dart', ['installed']);
+    for (final line in result.outLines) {
+      final package = DartInstalledPackage.fromListLine(line);
+      if (package != null && package.name == packageName && package.active) {
+        return package.version;
+      }
+    }
+  } catch (_) {
+    // No version then.
+  }
+  return null;
+}
+
+/// Runs [tool] on the package arguments [args] with [shell], writes the
+/// `installing:`/`updating:` line then the `installed:`/`updated:` one on
+/// [out] (an update: only when the version changed, always when
+/// [verbose]). A dry run writes the command line only.
 Future<void> _runToolCommand(
-  String cmd, {
+  PubGlobalTool tool,
+  List<String> args, {
   required String packageName,
-  required PubGlobalTool tool,
   required bool installing,
   required bool dryRun,
   required bool verbose,
+  required Shell shell,
+  required void Function(String line) out,
   Version? existingVersion,
 }) async {
   if (dryRun) {
-    stdout.writeln(cmd);
+    out(toolCommandLine(tool, args));
     return;
   }
-  stdout.writeln(
-    '${installing ? 'installing' : 'updating'}: $packageName ($tool)',
+  out('${installing ? 'installing' : 'updating'}: $packageName ($tool)');
+  final result = await shell.runExecutableArguments(
+    'dart',
+    tool.dartArguments(args),
   );
-  final result = await run(cmd, verbose: verbose);
-  final lines = result.outLines;
+  final done = installing ? 'installed' : 'updated';
+  bool changed(Version? version) =>
+      installing || verbose || version != existingVersion;
   if (tool == PubGlobalTool.activate) {
-    for (final line in lines) {
+    for (final line in result.outLines) {
       final updatedPackage = PubGlobalPackage.fromActivatedLine(
         line,
         packageName,
       );
-      if (updatedPackage != null &&
-          (verbose ||
-              (updatedPackage.version !=
-                  (existingVersion ?? Version(0, 0, 0))))) {
-        stdout.writeln(
-          '${installing ? 'installed' : 'updated'}: $updatedPackage',
-        );
+      if (updatedPackage != null && changed(updatedPackage.version)) {
+        out('$done: $updatedPackage');
       }
     }
   } else {
-    for (final line in lines) {
-      if (line.startsWith('Installed: ')) {
-        stdout.writeln(
-          '${installing ? 'installed' : 'updated'}: $packageName '
-          '${line.substring('Installed: '.length)}',
-        );
-      }
+    // `dart install` prints the executables (`Installed: <bin path>`), not
+    // the version: read it from `dart installed`.
+    final version = await _dartInstalledVersion(shell, packageName);
+    if (changed(version)) {
+      out(
+        '$done: $packageName ${version ?? '?'}'
+        '${!installing && existingVersion != null && version != existingVersion ? ' (was $existingVersion)' : ''}',
+      );
     }
   }
 }
 
+/// The shell of the package functions: [shell] if given, else one showing
+/// the commands and their output when [verbose].
+Shell _shellOrDefault(Shell? shell, bool verbose) =>
+    shell ?? Shell(verbose: verbose);
+
 /// Activate package according its saved configuration if any
 /// (`dart pub global activate` only, see [installPackage] for the tool
 /// choice).
+///
+/// [shell] runs the command (default: a shell showing it when [verbose]),
+/// [out] gets the progress lines (default: stdout).
 Future<void> activatePackage(
   String packageName, {
 
@@ -446,6 +476,8 @@ Future<void> activatePackage(
 
   /// Resolved from command line
   PubGlobalPackage? existingPackage,
+  Shell? shell,
+  void Function(String line)? out,
 }) async {
   dryRun ??= false;
   verbose ??= false;
@@ -455,19 +487,21 @@ Future<void> activatePackage(
       existingPackage?.activateArgs ??
       [packageName];
   await _runToolCommand(
-    _activateCommand(args),
+    PubGlobalTool.activate,
+    args,
     packageName: packageName,
-    tool: PubGlobalTool.activate,
     installing: existingPackage?.version == null,
     dryRun: dryRun,
     verbose: verbose,
+    shell: _shellOrDefault(shell, verbose),
+    out: out ?? _stdoutLine,
     existingVersion: existingPackage?.version,
   );
 }
 
 /// The tool for a first install of [packageName]: [tool] (command line),
 /// else the config `tool`, else `install` when the config says `hooks`,
-/// else the settings default, else `activate`.
+/// else the settings default, else `install`.
 Future<PubGlobalTool> resolveTool(
   String packageName, {
   PubGlobalTool? tool,
@@ -486,82 +520,164 @@ Future<PubGlobalTool> resolveTool(
   return (await readSettings()).defaultToolOrDefault;
 }
 
+/// The command line [installPackage] runs for [packageName] with [tool]
+/// (see [resolveTool]): its saved config if any, else hosted.
+Future<String> installCommandLine(
+  String packageName, {
+  PubGlobalTool? tool,
+}) async {
+  final config = await readConfig(packageName);
+  final resolved = await resolveTool(packageName, tool: tool, config: config);
+  return toolCommandLine(resolved, _toolArgs(resolved, config, [packageName]));
+}
+
 /// Install [packageName] with [tool] (see [resolveTool]) using its saved
 /// config if any.
+///
+/// [shell] runs the command (default: a shell showing it when [verbose]),
+/// [out] gets the progress lines (default: stdout).
 Future<void> installPackage(
   String packageName, {
   PubGlobalTool? tool,
   bool? dryRun,
   bool? verbose,
+  Shell? shell,
+  void Function(String line)? out,
 }) async {
   dryRun ??= false;
   verbose ??= false;
   final config = await readConfig(packageName);
   final resolved = await resolveTool(packageName, tool: tool, config: config);
-  final cmd = _toolCommand(resolved, config, [packageName]);
   await _runToolCommand(
-    cmd,
+    resolved,
+    _toolArgs(resolved, config, [packageName]),
     packageName: packageName,
-    tool: resolved,
     installing: true,
     dryRun: dryRun,
     verbose: verbose,
+    shell: _shellOrDefault(shell, verbose),
+    out: out ?? _stdoutLine,
+  );
+}
+
+/// The command line [updatePackage] runs for [package]: the tool that owns
+/// it, its saved config if any (a config without a source keeps a git or
+/// path package), else the source it was installed from.
+Future<String> updateCommandLine(GlobalToolPackage package) async {
+  final config = await readConfig(package.name);
+  return toolCommandLine(
+    package.tool,
+    _toolArgs(
+      package.tool,
+      _configKeepingSource(config, package.source),
+      package.updateArgs,
+    ),
   );
 }
 
 /// Update [package] with the tool that owns it. A config asking for the
 /// other tool only prints a `--migrate` hint: nothing is uninstalled here.
+///
+/// [shell] runs the command (default: a shell showing it when [verbose]),
+/// [out] gets the progress lines and the hint (default: stdout).
 Future<void> updatePackage(
   GlobalToolPackage package, {
   bool? dryRun,
   bool? verbose,
+  Shell? shell,
+  void Function(String line)? out,
 }) async {
   dryRun ??= false;
   verbose ??= false;
+  out ??= _stdoutLine;
   final config = await readConfig(package.name);
   final wanted = config?.toolOrNull;
   if (wanted != null && wanted != package.tool) {
-    stdout.writeln(
+    out(
       'hint: ${package.name} is installed with ${package.tool.command} but '
       'configured for ${wanted.command}, run: '
       'pubglobalupdate --migrate ${package.name}',
     );
   }
-  final cmd = _toolCommand(
-    package.tool,
-    _configKeepingSource(config, package.source),
-    package.updateArgs,
-  );
   await _runToolCommand(
-    cmd,
+    package.tool,
+    _toolArgs(
+      package.tool,
+      _configKeepingSource(config, package.source),
+      package.updateArgs,
+    ),
     packageName: package.name,
-    tool: package.tool,
     installing: false,
     dryRun: dryRun,
     verbose: verbose,
+    shell: _shellOrDefault(shell, verbose),
+    out: out,
     existingVersion: package.version,
   );
+}
+
+/// Removes [packageName] from [tool] (`dart pub global deactivate` or
+/// `dart uninstall`), from both tools when null. Its saved config is kept.
+///
+/// [shell] runs the commands (default: a shell showing them when
+/// [verbose]), [out] gets a `removing:` line per tool (a dry run: the
+/// command lines). Lets the `ShellException` of a failing command through
+/// (a package that is not installed with that tool).
+Future<void> uninstallPackage(
+  String packageName, {
+  PubGlobalTool? tool,
+  bool? dryRun,
+  bool? verbose,
+  Shell? shell,
+  void Function(String line)? out,
+}) async {
+  dryRun ??= false;
+  verbose ??= false;
+  out ??= _stdoutLine;
+  shell = _shellOrDefault(shell, verbose);
+  final tools = tool == null ? PubGlobalTool.values : [tool];
+  for (final tool in tools) {
+    final args = tool == PubGlobalTool.activate
+        ? ['pub', 'global', 'deactivate', packageName]
+        : ['uninstall', packageName];
+    if (dryRun) {
+      out('dart ${shellArguments(args)}');
+    } else {
+      out('removing: $packageName ($tool)');
+      await shell.runExecutableArguments('dart', args);
+    }
+  }
 }
 
 /// Move [packageName] to [tool] (else the config tool, else the other
 /// tool): remove it from its current tool, install it with the target using
 /// the config if any (else the source reported by the list), then save the
 /// tool in the config.
+///
+/// [shell] runs the commands (default: a shell showing them when
+/// [verbose]), [out] gets the progress lines (default: stdout), [err] why
+/// nothing was done (default: stderr).
 Future<void> migratePackage(
   String packageName, {
   PubGlobalTool? tool,
   bool? dryRun,
   bool? verbose,
+  Shell? shell,
+  void Function(String line)? out,
+  void Function(String line)? err,
 }) async {
   dryRun ??= false;
   verbose ??= false;
+  out ??= _stdoutLine;
+  err ??= _stderrLine;
+  shell = _shellOrDefault(shell, verbose);
   final installed = (await listGlobalToolPackages(
     verbose: verbose,
+    shell: Shell(environment: shell.options.environment, verbose: false),
+    err: err,
   )).where((package) => package.name == packageName).toList();
   if (installed.isEmpty) {
-    stderr.writeln(
-      '$packageName is not installed, use --install [--tool <tool>]',
-    );
+    err('$packageName is not installed, use --install [--tool <tool>]');
     return;
   }
   final owners = installed.map((package) => package.tool).toSet();
@@ -571,14 +687,14 @@ Future<void> migratePackage(
       config?.toolOrNull ??
       (owners.length == 1 ? owners.first.other : null);
   if (target == null) {
-    stderr.writeln(
+    err(
       '$packageName is installed with both tools, pass --tool '
       '${PubGlobalTool.names.join('|')}',
     );
     return;
   }
   if (owners.length == 1 && owners.first == target) {
-    stdout.writeln('$packageName is already installed with ${target.command}');
+    out('$packageName is already installed with ${target.command}');
     return;
   }
   // Prefer a source from a package installed with the other tool.
@@ -586,44 +702,36 @@ Future<void> migratePackage(
     (package) => package.tool != target,
     orElse: () => installed.first,
   );
-  for (final package in installed) {
-    if (package.tool == target) {
-      continue;
-    }
-    final cmd = package.tool == PubGlobalTool.activate
-        ? 'dart pub global deactivate $packageName'
-        : 'dart uninstall $packageName';
-    if (dryRun) {
-      stdout.writeln(cmd);
-    } else {
-      stdout.writeln('removing: $packageName (${package.tool})');
-      await run(cmd, verbose: verbose);
+  for (final owner in owners) {
+    if (owner != target) {
+      await uninstallPackage(
+        packageName,
+        tool: owner,
+        dryRun: dryRun,
+        verbose: verbose,
+        shell: shell,
+        out: out,
+      );
     }
   }
-  final cmd = _toolCommand(
-    target,
-    _configKeepingSource(config, from.source),
-    from.otherToolArgs,
-  );
   await _runToolCommand(
-    cmd,
+    target,
+    _toolArgs(
+      target,
+      _configKeepingSource(config, from.source),
+      from.argsFor(target),
+    ),
     packageName: packageName,
-    tool: target,
     installing: true,
     dryRun: dryRun,
     verbose: verbose,
+    shell: shell,
+    out: out,
   );
   if (!dryRun) {
-    config ??= PubGlobalPackageConfig(
-      package: packageName,
-      source: from.source == 'hosted' ? null : from.source,
-      gitUrl: from.source == 'git' ? from.sourceValue : null,
-      gitPath: from.gitPath,
-      gitRef: from.gitRef,
-      path: from.source == 'path' ? from.sourceValue : null,
-    );
+    config ??= from.toConfig(tool: target);
     await writeConfig(packageName, config.copyWith(tool: target.name));
-    stdout.writeln('config: $packageName tool ${target.name}');
+    out('config: $packageName tool ${target.name}');
   }
 }
 
@@ -728,3 +836,9 @@ Future<void> doctor({bool verbose = false}) async {
     'installed',
   );
 }
+
+/// A line on stdout, the default progress output.
+void _stdoutLine(String line) => stdout.writeln(line);
+
+/// A line on stderr, the default error output.
+void _stderrLine(String line) => stderr.writeln(line);
